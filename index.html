@@ -1,0 +1,154 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PPGL · 血流动力学实验室 · 模拟回放</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f5;color:#162f45;font:15px/1.55 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1320px;min-width:800px;margin:auto;padding:14px 24px}header,.row,nav,.legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px}header,.row{justify-content:space-between}header{margin-bottom:12px}h1,h2,p{margin:0}h1{font-size:23px}h2{font-size:18px}small,p{color:#536c79;font-size:14px}b{color:#097b70}select,button{background:#fff;border:1px solid #c9d8de;color:inherit;font:inherit;border-radius:6px;cursor:pointer;padding:5px 10px}button:hover,select:hover{background:#e7f3f5}section{background:white;border:1px solid #d5e2e7;border-radius:10px;padding:15px 20px;margin-bottom:12px}#play{background:#08796e;color:white;border-color:#08796e;min-width:87px}#clock{font-weight:bold;font-size:23px;color:#163047}#scrub{flex:1;min-width:150px}input{accent-color:#007f76;cursor:pointer}.legend{gap:16px;font-size:14px}svg{display:block;width:100%;font:14px "Microsoft YaHei";overflow:visible}text{fill:#4b6479}#full{cursor:crosshair}.read{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:#f0f7f7;border-radius:6px;margin:6px 0 12px}.read span{border-right:1px solid #c8dcde;padding-right:12px}.read strong{font-size:18px}.evt{border-left:3px solid #a44978;font-size:14px;margin:4px 6px 0 0}.evt.sel{background:#fae7f2}#info{margin-top:8px}a{color:#146c79}label{cursor:pointer}
+
+body{background:#edf3f5}main{min-width:0;padding-top:18px}header{margin-bottom:18px}
+.top{background:#102e40;color:white}.wrap{max-width:1320px;margin:auto;padding:13px 24px;display:flex;align-items:center;gap:12px}.wrap svg{width:43px}.wrap a{color:#c4e7e5;margin-left:auto;text-decoration:none}.wrap b{color:#77e1c6;letter-spacing:2px;font-size:18px}.tag{font-size:13px;background:#214759;border-radius:20px;padding:3px 12px}
+section{box-shadow:0 3px 8px #00294005;border-radius:14px}h1{font-size:24px;letter-spacing:1px}h2{font-size:17px}
+select,button{padding:6px 10px}#play{background:#08786a}#events{padding-top:7px}
+#vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:15px}
+.vital{background:#fff;border:1px solid #d7e2e8;border-radius:10px;padding:10px 15px;display:grid;grid-template-columns:1fr 1fr;align-items:center;color:#486171;font-size:13px}
+.vital strong{font-size:23px;color:#144455;margin-right:4px}.vital svg{grid-column:2;grid-row:1/3}
+details{padding:8px 0}summary{cursor:pointer;color:#096e67;font-weight:bold}details p{margin-top:8px}
+@media(max-width:850px){main,.wrap{padding:10px}section{padding:12px}.tag{font-size:12px}.wrap{gap:7px}h1{font-size:21px}#vitals{grid-template-columns:1fr 1fr;gap:5px}.vital{padding:6px;grid-template-columns:1.5fr 1fr}.vital strong{font-size:19px}.legend,nav,.read{gap:5px;font-size:13px}.scroll{overflow-x:auto}#chart,#full{min-width:830px}#scrub{order:9;width:100%;flex-basis:100%}button,select{padding:5px 7px}#clock{font-size:18px}#duration{font-size:13px}.wrap span:not(.tag){display:none}}
+</style>
+<div class="top"><div class="wrap"><svg viewBox="0 0 50 32"><path d="M0 17H12L17 6L23 29L30 2L36 17H50" stroke="#78e7ca" stroke-width="3" fill="none"/></svg><b>PPGL</b><span>术中血流动力学</span><span class="tag">模拟数据 · 仅供研究演示</span><a href="#about">方法说明 ↓</a></div></div><main>
+<header><div><h1>动态预测回放</h1><p>每 10 秒刷新预测 · 浏览器模拟场景与基线算法</p></div><nav>
+<select id="cas" aria-label="模拟场景"><option>01　平稳期</option><option>02　快速升压</option><option selected>03　下降与回升</option><option>04　反复波动</option><option>05　通气变化</option></select>
+<select id="model" aria-label="预测基线"><option value="trend">短期趋势外推</option><option value="last">保持当前值</option><option value="avg">回归近期均值</option></select>
+<select id="ch" aria-label="指标"><option>MAP 平均动脉压</option><option>SBP 收缩压</option><option>DBP 舒张压</option><option>HR 心率</option></select></nav></header>
+<div id="vitals"></div>
+<section>
+<div class="row"><h2>当前起点 · 一次预测未来 5 分钟</h2><div class="legend"><span style="color:#142f46">━ 已观测</span><b>━ 当前预测</b><label style="color:#bc5612"><input id="truth" type="checkbox" checked>┄ 未来观测（复盘）</label><label style="color:#6756b3"><input id="ghost" type="checkbox" checked>━ 1 分钟前发出的预测</label></div></div>
+<div class="scroll"><svg id="chart" viewBox="0 0 1200 338"></svg></div>
+<div class="read" id="read"></div>
+<nav><button id="play">▶ 播放</button><button id="back">−10 秒</button><button id="next">+10 秒</button><select id="speed" aria-label="播放倍速"><option value="1">实时</option><option value="5">5 倍</option><option value="10" selected>10 倍</option><option value="30">30 倍</option><option value="60">60 倍</option></select><span id="clock"></span><input id="scrub" type="range" min="0" step="1" aria-label="回放时间"><span id="duration"></span><button id="begin">回到开头</button></nav>
+<p id="info"></p></section>
+<section>
+<div class="row"><h2>全程 · 同一目标时刻的不同提前量</h2><div class="legend"><span>━ 观测</span><label style="color:#008575"><input type="checkbox" checked id="l6">提前 1 分钟</label><label style="color:#8862c5"><input type="checkbox" checked id="l18">提前 3 分钟</label><label style="color:#cc691a"><input type="checkbox" checked id="l30">提前 5 分钟</label></div></div>
+<div class="scroll"><svg id="full" viewBox="0 0 1200 195"></svg></div>
+<p id="compare"></p><div id="events"></div>
+</section>
+<p>时间从首个监测格开始，格式为分:秒。点击全程图或事件记录定位，键盘左右键单步，空格播放或暂停。上图每 10 秒换一整条预测，下图每条线只取固定提前量的一个点。两图均未平均不同起点的预测。手机上可横向滑动图表。</p>
+<section id="about"><h2>关于这套演示</h2><p>嗜铬细胞瘤与副神经节瘤（PPGL）手术期间的血流动力学预测研究界面。所有曲线、用药及气道事件由浏览器生成，不含真实患者信息。预测采用下列简单基线，未运行研究模型。标注仅示意时间关系，不能用于判断药效或指导临床决策。</p>
+<details open><summary>三种预测基线怎么算？</summary><p>保持当前值把最近一次观测延续五分钟。趋势外推用近一分钟的平均斜率，随预测距离逐渐减弱。回归近期均值让预测逐渐靠近过去五分钟的均值。三者只读取起点及之前的目标指标，不读取药物、呼吸监测或未来观测。</p></details>
+<details><summary>如何读图？</summary><p>绿色区域为未来五分钟。橙色虚线显示事后观测，可取消勾选。紫线是上一次对照，即一分钟前发出的整条预测。呼吸卡片展示截至当前最近十分钟的模拟监测趋势。下图按目标时刻对齐，点击任一事件即可跳转。</p></details></section>
+</main><script>
+const $=k=>document.getElementById(k),time=t=>Math.floor(t/6)+':'+String(t%6*10).padStart(2,'0'),ink='#15304a',green='#008575',orange='#c2621b',purple='#8062be',pink='#a44278';
+let a,n,y,channel,now=149,timer=null,unit,caseNo;
+const data=Array.from({length:5},(_,k)=>{
+ const signals=Array.from({length:8},()=>[]),sin=Math.sin;
+ for(let j=0;j<=480;j++){
+  const t=j/6, bump=(u,w)=>Math.exp(-(((t-u)/w)**2)),vent=t>=6&&t<73;
+  const pulse=[4,41,-36,27,16][k]*bump(28,1.9)+[0,-12,15,-31,8][k]*bump(34,2.7)+[5,14,24,35,-17][k]*bump(49,3)+13*bump(6,1)-12*bump(13,2.4);
+  const v=92+6*sin(t*.54+k)+3*sin(t*1.48)+sin(j*1.9)+pulse, d=18+sin(t);
+  [v,v+2*d,v-d,78+8*sin(t*.75)+.43*pulse+2*sin(j),98+.7*sin(t)-2*bump(6,1),vent?35+2*sin(t*.7)+k*bump(25,3):null,vent?13+sin(t*.54):null,vent?17+sin(t)+k*1.6*bump(25,3):null].forEach((v,c)=>signals[c].push(v))
+ }
+ return {y:signals,med:[[19,'丙泊酚','单次',''],[36,'气管插管','',''],[102,'瑞芬太尼','启动',''],[142,'瑞芬太尼','调速',''],[k===1?172:186,k===1?'硝普钠':'去甲肾上腺素','启动',''],[234,k===1?'硝普钠':'去甲肾上腺素','停泵',''],[407,'瑞芬太尼','停泵',''],[438,'气管拔管','','']]}
+})
+function refresh(reset=false){stop();base();jump(reset?149:now)}
+function base(){
+ caseNo=$('cas').selectedIndex;a=data[caseNo];channel=$('ch').selectedIndex;y=a.y[channel];n=y.length;unit=channel===3?'次/分':'mmHg';
+ $('scrub').max=n-1;$('duration').textContent='/ '+time(n-1);
+}
+function p(t,h){
+ if(t<0||t>=n||h<1||h>30)return null;
+ let v=y[t],m=$('model').value;
+ if(m==='last')return v;
+ if(m==='trend')return v+(v-y[Math.max(0,t-6)])*(1-Math.exp(-h/6));
+ let r=y.slice(Math.max(0,t-29),t+1);
+ return v+(r.reduce((a,b)=>a+b,0)/r.length-v)*(1-Math.exp(-h/12))
+}
+function vitals(){
+ $('vitals').innerHTML=['脉氧饱和度','呼末 CO₂','呼吸频率','气道峰压'].map((name,k)=>{
+ const r=a.y[k+4],v=r[now],mins=[94,27,9,11],widths=[6,20,8,20];
+ return '<div class="vital"><span>'+name+'</span><div><strong>'+(v===null?'—':v.toFixed(1))+'</strong>'+['%','mmHg','次/分','cmH₂O'][k]+'</div><svg viewBox="0 0 120 44">'+curve(Math.max(0,now-60),now,j=>r[j],j=>120-2*(now-j),v=>43-42*(v-mins[k])/widths[k],green,1.9)+'</svg></div>'
+ }).join('')
+}
+function label(x,y,str,fill=ink,align='middle',size=14){return '<text x="'+x+'" y="'+y+'" text-anchor="'+align+'" style="fill:'+fill+';font-size:'+size+'px">'+str+'</text>'}
+function line(x,y,u,v,col,dash='',w=1){return '<path d="M'+x+' '+y+'L'+u+' '+v+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'"/>'}
+function curve(start,end,fn,X,Y,col,w=2,dash=''){
+ let path='',last=false;
+ for(let j=start;j<=end;j++){let v=fn(j);if(v==null||!Number.isFinite(v)){last=false;continue}
+ path+=(last?'L':'M')+X(j).toFixed(2)+' '+Y(v).toFixed(2);if(!last)path+='l0.01 0';last=true}
+ return '<path d="'+path+'" fill="none" stroke="'+col+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'" stroke-linejoin="round" stroke-linecap="round"/>'
+}
+function axes(start,end,top,bot,min,max,step){
+ let X=t=>64+1104*(t-start)/(end-start),Y=v=>bot-(v-min)/(max-min)*(bot-top),s='';
+ let dy=(max-min)/4;
+ for(let j=0;j<=4;j++){let v=min+j*dy;s+=line(64,Y(v),1168,Y(v),'#dce5e9')+label(54,Y(v)+5,Number(v.toFixed(1)),ink,'end')}
+ for(let t=Math.ceil(start/step)*step;t<=end;t+=step)if(t>=0)s+=label(X(t),bot+23,time(t),'#526c7d')
+ return [s,X,Y]
+}
+function range(values){
+ let v=values.filter(Number.isFinite);
+ if(!v.length)return [0,160];
+ let lo=Math.floor((Math.min(...v)-6)/10)*10,hi=Math.ceil((Math.max(...v)+6)/10)*10;
+ return [lo,lo+Math.max(40,Math.ceil((hi-lo)/20)*20)]
+}
+function markers(X,start,end,top,bot){
+ let s='',prev=-30;
+ a.med.forEach(([j,d,u,q],k)=>{if(j<start||j>end||(!$('truth').checked&&j>now))return;
+ let x=X(j),xx=Math.max(prev+22,x);prev=xx;
+ s+='<g onclick="jump('+j+')" style="cursor:pointer"><title>'+time(j)+' '+d+' '+u+' '+q+'</title>'+line(x,top,x,bot,pink,'3 4')+line(xx,top-9,x,top,pink)+'<circle cx="'+xx+'" cy="'+(top-16)+'" r="10" fill="'+pink+'"/>'+label(xx,top-11,k+1,'white')+'</g>'});
+ return s
+}
+const val=v=>v==null?'—':v.toFixed(1);
+function draw(){
+ vitals();
+ const truth=$('truth').checked,ghost=$('ghost').checked;
+ let start=now-90,end=now+30,lo=Math.max(0,start),last=truth?Math.min(n-1,end):now;
+ let values=y.slice(lo,last+1);
+ for(let j=1;j<=30;j++){values.push(p(now,j));if(ghost)values.push(p(now-6,j))}
+ let [min,max]=range(values),[s,X,Y]=axes(start,end,45,300,min,max,12),x=X(now);
+ s='<rect x="'+x+'" y="45" width="276" height="255" fill="#e9f7f3"/>'+s;
+ s+=label(6,13,unit,ink,'start')+label(x-12,13,'当前 '+time(now),green,'end',16)+label(x+140,13,'未来 5 分钟',green);
+ s+=markers(X,lo,end,45,300)+line(x,39,x,300,green,'5 4',1.7);
+ s+=curve(lo,now,j=>y[j],X,Y,ink,2.6);
+ if(ghost)s+=curve(now-5,now+24,j=>p(now-6,j-now+6),X,Y,purple,1.8);
+ if(truth)s+=curve(now,last,j=>y[j],X,Y,orange,2.5,'6 4');
+ s+=curve(now+1,end,j=>p(now,j-now),X,Y,green,3);
+ for(let h of [0,6,18,30]){
+ let v=h?p(now,h):y[now];if(v==null)continue;
+ s+='<circle cx="'+X(now+h)+'" cy="'+Y(v)+'" r="4.6" fill="'+(h?green:ink)+'" stroke="white" stroke-width="1.5"/>'
+ }
+ $('chart').innerHTML=s;
+ $('read').innerHTML='<span>当前观测　<strong>'+val(y[now])+'</strong></span>'+[6,18,30].map(h=>'<span>+'+h/6+' 分钟　<b>'+val(p(now,h))+'</b>'+(truth?' / 观测 '+val(y[now+h]):'')+'</span>').join('')+' '+unit;
+ $('clock').textContent=time(now);$('scrub').value=now;
+ $('info').textContent='本次预测 '+time(now+1)+' 至 '+time(end)+'，共 30 点。'+(truth?'已显示未来观测，供回顾对照。':'已隐藏未来观测与事件。')+(end>=n?' 模拟结束后无观测值。':'');
+ overview()
+}
+function overview(){
+ let last=$('truth').checked?n-1:now;
+ let v=y.slice(0,last+1);
+ for(let h of [6,18,30])if($('l'+h).checked)for(let j=h;j<=last;j++)v.push(p(j-h,h));
+ let [min,max]=range(v),[s,X,Y]=axes(0,n-1,33,159,min,max,n>960?120:60);
+ s+='<rect x="'+X(Math.max(0,now-90))+'" y="33" width="'+(X(Math.min(n-1,now+30))-X(Math.max(0,now-90)))+'" height="126" fill="#118176" opacity=".08"/>';
+ for(let [h,col] of [[30,orange],[18,purple],[6,green]])if($('l'+h).checked)s+=curve(h,last,j=>p(j-h,h),X,Y,col,1.6)
+ s+=curve(0,last,j=>y[j],X,Y,ink,1.7)+markers(X,0,n-1,33,159)+line(X(now),30,X(now),161,ink,'',1.8)
+ $('full').innerHTML=s;
+ $('compare').textContent='目标 '+time(now)+'　观测 '+val(y[now])+'　｜　'+[6,18,30].map(h=>('提前 '+h/6+' 分钟 '+val(p(now-h,h)))).join('　｜　')+'　'+unit;
+ let html=a.med.map(([j,d,u,q],k)=>!$('truth').checked&&j>now?'':'<button class="evt '+(j===now?'sel':'')+'" onclick="jump('+j+')">'+(k+1)+'　'+time(j)+'　'+d+' '+u+' '+q+'</button>').join('');
+ if($('events').innerHTML!==html)$('events').innerHTML=html
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ 播放'}
+function jump(j){stop();now=Math.max(0,Math.min(n-1,j));draw()}
+function play(){
+ if(timer){stop();return}
+ if(now>=n-1)jump(0);
+ $('play').textContent='Ⅱ 暂停';
+ timer=setInterval(()=>{now++;draw();if(now>=n-1)stop()},10000/Number($('speed').value))
+}
+$('play').onclick=play;$('next').onclick=()=>jump(now+1);$('back').onclick=()=>jump(now-1);$('begin').onclick=()=>jump(0);
+$('speed').onchange=()=>{if(timer){stop();play()}};
+$('scrub').oninput=e=>jump(+e.target.value);
+$('full').onclick=e=>{if(e.target.closest('g'))return;let r=$('full').getBoundingClientRect();jump(Math.round(((e.clientX-r.left)/r.width*1200-64)/1104*(n-1)))};
+$('cas').onchange=()=>refresh(true);
+for(let k of ['model','ch'])$(k).onchange=()=>refresh();
+for(let k of ['truth','ghost','l6','l18','l30'])$(k).onchange=draw;
+document.addEventListener('keydown',e=>{if(e.target.matches('select,input,button'))return;if(e.key===' '){e.preventDefault();play()}if(e.key==='ArrowLeft')jump(now-1);if(e.key==='ArrowRight')jump(now+1)});
+base();draw();
+function center(){document.querySelectorAll('.scroll').forEach(el=>el.scrollLeft=el.scrollWidth)}
+center();window.addEventListener('resize',center)
+</script></html>
